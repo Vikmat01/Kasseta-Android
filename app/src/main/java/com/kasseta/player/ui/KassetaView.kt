@@ -1,5 +1,6 @@
 package com.kasseta.player.ui
 
+import com.kasseta.player.Playlists
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -48,12 +49,14 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     private val lib: Library get() = App.library
 
     private var insetTop = 0f
-    private var insetBottom = 0f
+    private var bottomSystem = 0f
+    private val navHeight get() = if (App.crimson && height > width && height > g.dp(560f)) g.dp(44f) else 0f
+    private val insetBottom get() = bottomSystem + navHeight
     private var insetLeft = 0f
     private var insetRight = 0f
 
     fun setInsets(top: Int, bottom: Int, left: Int, right: Int) {
-        insetTop = top.toFloat(); insetBottom = bottom.toFloat(); insetLeft = left.toFloat(); insetRight = right.toFloat()
+        insetTop = top.toFloat(); bottomSystem = bottom.toFloat(); insetLeft = left.toFloat(); insetRight = right.toFloat()
         invalidate()
     }
 
@@ -433,6 +436,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
             collect = true
             drawScreen(c, topScr)
         }
+        if (navHeight > 0f) crimsonNav(c)
         animating = drawBox(c, now) || animating
         animating = drawAod(c, now) || animating
         animating = drawPicker(c, now) || animating
@@ -662,6 +666,18 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val y0 = insetTop
         g.fill.color = C.BG
         c.drawRect(0f, 0f, width.toFloat(), y0 + headerH, g.fill)
+        if (App.crimson) {
+            val cy = y0 + headerH / 2
+            val x = padL + g.dp(9f)
+            for (i in -1..1) g.line(c, x-g.dp(9f), cy+i*g.dp(6f), x+g.dp(9f), cy+i*g.dp(6f), g.dp(1.5f), C.TEXT)
+            hit(insetLeft, y0, x+g.dp(25f), y0+headerH, "libraryMenu") { navigation() }
+            g.drawTextCenter(c, tabNames[tab], width/2f, cy-g.dp(12f), g.text(g.fonts.bold,18f,C.TEXT), width-g.dp(198f))
+            val sx = width - insetRight - g.dp(72f)
+            g.iconSearch(c, sx, cy, g.dp(20f), C.TEXT)
+            hit(sx-g.dp(22f), y0, sx+g.dp(22f), y0+headerH, "search") { openSearch() }
+            menuButton(c, cy)
+            return
+        }
         // tabs shrink a little on narrow screens to leave room for the search and menu buttons
         val room = width - insetRight - g.dp(100f) - padL
         var fs = 18f
@@ -1295,6 +1311,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val capH = g.dp(if (land) 54f else 124f)
         val s = if (land) min(w * 0.34f, (stageH - capH - g.dp(10f)) / 1.1f)
         else min(w * 0.68f, (stageH - capH - g.dp(30f)) / 1.3f)
+        if (s <= 1f) return
         val cx = w / 2
         val cy = top + g.dp(if (land) 4f else 18f) + s / 2 + max(0f, (stageH - capH - s * (if (land) 1.1f else 1.3f)) * (if (land) 0.35f else 0.5f))
         val f = s * 2.8f
@@ -1428,7 +1445,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         g.drawTextRight(c, "${ci + 1} / $n", padR, ty + (bh - g.lineH(cp)) / 2, cp)
         }
         // input: drag to scroll, tap the middle to open, tap a side cover to bring it forward
-        val spacing = s * 0.26f
+        val spacing = s * (if (App.crimson) 1.12f else 0.26f)
         dragHit(0f, top, w, floor + g.dp(8f), "cf:$key") { x, _, phase ->
             val now = SystemClock.uptimeMillis()
             when (phase) {
@@ -2573,18 +2590,20 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val interactive = !sheetClosing
         if (interactive) hit(0f, 0f, width.toFloat(), height.toFloat(), "sheetbg") { closeSheet() }
         val rh = g.dp(52f)
-        val w = min(width - insetLeft - insetRight.toFloat(), g.dp(520f))
-        val x = (width - w) / 2
+        val drawer = App.crimson && (s.title == "KASSETA" || s.title == "Меню")
+        val w = min(width - insetLeft - insetRight.toFloat(), g.dp(if (drawer) 380f else 520f))
+        val x = if (drawer) insetLeft - w * (1f - ease(a)) else (width - w) / 2
         val tp = g.text(g.fonts.bold, 18f, C.TEXT)
         val headH = g.dp(20f) + g.lineH(tp) + (if (s.sub.isNotEmpty()) g.dp(20f) else 0f) + g.dp(10f)
         val fullH = headH + s.items.size * rh + g.dp(12f) + insetBottom
         val maxH = height - insetTop - g.dp(40f)
-        val h = min(fullH, maxH)
+        val h = if (drawer) height - insetTop else min(fullH, maxH)
         s.maxScroll = max(0f, fullH - h)
         s.scroll = s.scroll.coerceIn(0f, s.maxScroll)
-        val y = height - h * ease(a)
+        val y = if (drawer) insetTop else height - h * ease(a)
         g.rrect(c, x, y, w, h + g.dp(24f), g.dp(20f), C.hex(0x141417))
         g.rrectStroke(c, x, y, w, h + g.dp(24f), g.dp(20f), 1.2f, C.hex(0x2C2C32))
+        if (App.crimson) g.vgrad(c, x, y, w, h, 0f, C.hex(0x430819), C.BG)
         if (interactive) hit(x, y, x + w, height.toFloat(), "sheet") { }
         g.rrect(c, x + w / 2 - g.dp(18f), y + g.dp(8f), g.dp(36f), g.dp(4f), g.dp(2f), C.hex(0x3A3A40))
         c.save()
@@ -2606,7 +2625,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
             if (v != null) g.drawTextRight(c, v, x + w - g.dp(24f), yy + (rh - g.lineH(vp)) / 2, vp)
             if (interactive && yy + rh > y && a > 0.9f) hit(x, max(yy, y), x + w, yy + rh, key) {
                 it.action()
-                if (s.closeOnTap) closeSheet()
+                if (s.closeOnTap && sheet === s) closeSheet()
                 invalidate()
             }
             yy += rh
@@ -2616,6 +2635,117 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     }
 
     private fun onOff(b: Boolean) = if (b) "вкл" else "выкл"
+
+    private fun libraryTab(i: Int) {
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        trFrom = null
+        trProgress = 1f
+        setTab(i)
+    }
+
+    private fun navigation() {
+        val items = ArrayList<SheetItem>()
+        items.add(SheetItem("Сейчас играет") { openPlayer() })
+        tabNames.forEachIndexed { i, name -> items.add(SheetItem(name) { libraryTab(i) }) }
+        items.add(SheetItem("Плейлисты") { playlists() })
+        items.add(SheetItem("Избранное") { savedList(Playlists.favorites) })
+        items.add(SheetItem("История") { collection("История", lib.tracks.filter { Playlists.time(it.id) > 0 }.sortedByDescending { Playlists.time(it.id) }) })
+        items.add(SheetItem("Папки") {
+            val folders = lib.tracks.groupBy { it.path.substringBeforeLast('/') }
+            openSheet(Sheet("Папки", "", folders.keys.sorted().map { path ->
+                SheetItem(path.substringAfterLast('/')) { collection(path, folders.getValue(path)) }
+            }, true))
+        })
+        items.add(SheetItem("Альбом дня") { openAod() })
+        items.add(SheetItem("Настройки") { openMenu() })
+        openSheet(Sheet("KASSETA", "Библиотека", items, true))
+    }
+
+    private fun collection(name: String, tracks: List<Track>, editable: Boolean = false) {
+        val items = ArrayList<SheetItem>()
+        if (editable) items.add(SheetItem("Изменить список") {
+            val key = "list:$name"
+            val ids = Playlists.read(key).toMutableList()
+            val choices = ids.map { id -> lib.tracks.getOrNull(lib.indexOf(id))?.title ?: id.substringAfterLast('/') }
+            android.app.AlertDialog.Builder(context).setTitle("Выберите трек")
+                .setItems(choices.toTypedArray()) { _, i ->
+                    android.app.AlertDialog.Builder(context).setTitle(choices[i])
+                        .setItems(arrayOf("Выше", "Ниже", "Убрать из списка")) { _, op ->
+                            val id = ids.removeAt(i)
+                            if (op != 2) ids.add((i + if (op == 0) -1 else 1).coerceIn(0, ids.size), id)
+                            Playlists.save(key, ids)
+                            savedList(name)
+                        }.show()
+                }.show()
+        })
+        tracks.forEachIndexed { i, t ->
+            items.add(SheetItem(t.title + " · " + t.artist) { playList(tracks, i); openPlayer() })
+        }
+        openSheet(Sheet(name, "Треков: " + tracks.size, items, true))
+    }
+
+    private fun savedList(name: String) {
+        collection(name, Playlists.read("list:$name").mapNotNull { lib.tracks.getOrNull(lib.indexOf(it)) }, true)
+    }
+
+    private fun playlists(add: Track? = null) {
+        val items = ArrayList<SheetItem>()
+        items.add(SheetItem("+ Создать плейлист") {
+            val input = android.widget.EditText(context).apply { setSingleLine() }
+            android.app.AlertDialog.Builder(context).setTitle("Новый плейлист").setView(input)
+                .setPositiveButton("Создать") { _, _ ->
+                    val name = input.text.toString().trim()
+                    if (name.isBlank() || name in Playlists.names()) toast("Укажите уникальное название")
+                    else {
+                        Playlists.save("names", Playlists.read("names") + name)
+                        if (add != null) Playlists.toggle(name, add.id)
+                        playlists()
+                    }
+                }.setNegativeButton("Отмена", null).show()
+        })
+        if (add == null) {
+            items.add(SheetItem("Часто слушаю") {
+                collection("Часто слушаю", lib.tracks.filter { Playlists.count(it.id) > 0 }.sortedByDescending { Playlists.count(it.id) }.take(100))
+            })
+            items.add(SheetItem("Недавние файлы") {
+                collection("Недавние файлы", lib.tracks.sortedByDescending { App.fileTime(it) }.take(100))
+            })
+        }
+        for (name in Playlists.names()) {
+            val ids = Playlists.read("list:$name")
+            val checked = add != null && add.id in ids
+            items.add(SheetItem(name, { if (checked) "✓" else ids.size.toString() }) {
+                if (add == null) savedList(name)
+                else {
+                    Playlists.toggle(name, add.id)
+                    toast(if (checked) "Убрано из списка" else "Добавлено в плейлист")
+                }
+            })
+        }
+        openSheet(Sheet("Плейлисты", add?.title ?: "", items, true))
+    }
+
+    private fun crimsonNav(c: Canvas) {
+        val y = height - insetBottom
+        val h = navHeight
+        val w = width.toFloat()
+        val mid = y + h / 2
+        g.fill.color = C.BG
+        c.drawRect(0f, y, w, y + h, g.fill)
+        val r = g.dp(9f)
+        for (i in intArrayOf(-1, 1)) for (j in intArrayOf(-1, 1))
+            g.circle(c, w/6 + i*r*0.55f, mid + j*r*0.55f, r*0.34f, C.TEXT)
+        val x = w/2
+        g.line(c, x-r, mid, x, mid-r, 2f, C.TEXT)
+        g.line(c, x, mid-r, x+r, mid, 2f, C.TEXT)
+        g.line(c, x-r, mid, x-r, mid+r, 2f, C.TEXT)
+        g.line(c, x+r, mid, x+r, mid+r, 2f, C.TEXT)
+        g.line(c, x-r, mid+r, x+r, mid+r, 2f, C.TEXT)
+        g.iconBack(c, w*5/6, mid, r*2, C.TEXT)
+        hit(0f,y,w/3,y+h,"library") { navigation() }
+        hit(w/3,y,w*2/3,y+h,"home") { libraryTab(1) }
+        hit(w*2/3,y,w,y+h,"goBack") { if (!back()) navigation() }
+    }
 
     private fun openMenu() {
         val items = ArrayList<SheetItem>()
@@ -2629,6 +2759,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         if (!App.crimson) items.add(SheetItem("Вид плеера", {
             if (App.coverView) "обложка" else if (App.cdView) "CD" else "кассета"
         }) { nextVisual() })
+        items.add(SheetItem("Плейлисты") { playlists() })
         items.add(SheetItem("Ориентация экрана", { if (App.landscape) "горизонтальная" else "вертикальная" }) {
             App.landscape = !App.landscape; host.applyOrientation()
         })
@@ -2675,6 +2806,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
     private fun trackMenu(tr: Track) {
         val items = ArrayList<SheetItem>()
+        items.add(SheetItem("В плейлист…") { playlists(tr) })
         items.add(SheetItem("Играть следующим") { engine.enqueue(listOf(tr), true); toast("Будет следующим") })
         items.add(SheetItem("В конец очереди") { engine.enqueue(listOf(tr), false); toast("Добавлено в очередь") })
         val ai = lib.indexOf(tr.id).let { if (it >= 0) lib.tracks[it].albumIdx else -1 }
@@ -2696,6 +2828,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val items = ArrayList<SheetItem>()
         items.add(SheetItem("Слушать") { playList(tracks, 0) })
         items.add(SheetItem("Перемешать") { playList(tracks, tracks.indices.random(), true) })
+        items.add(SheetItem("В плейлист…") { playlists(tr) })
         items.add(SheetItem("Играть следующим") { engine.enqueue(tracks, true); toast("Альбом будет следующим") })
         items.add(SheetItem("В конец очереди") { engine.enqueue(tracks, false); toast("Альбом добавлен в очередь") })
         if (lib.artistIndex(al.artist) >= 0) items.add(SheetItem("Открыть исполнителя") { push(Scr(Kind.ARTIST, al.artist)) })

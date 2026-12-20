@@ -42,6 +42,7 @@ object App {
     private val main = Handler(Looper.getMainLooper())
     private val libListeners = ArrayList<() -> Unit>()
     private var cache = ScanCache()
+    fun fileTime(t: Track) = cache.files[t.path]?.mtime ?: 0L
     private var savedQueue: List<Track>? = null
     var serviceRunning = false
 
@@ -53,6 +54,7 @@ object App {
         engine = Engine(app)
         applySettings()
         engine.addListener {
+            if (engine.isPlaying) engine.currentTrack()?.let { Playlists.heard(it.id) }
             if (engine.isPlaying && !serviceRunning) {
                 val i = Intent(app, PlaybackService::class.java)
                 try {
