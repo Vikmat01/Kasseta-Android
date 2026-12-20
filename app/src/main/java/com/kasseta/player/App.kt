@@ -121,7 +121,7 @@ object App {
 
     private val themeKey get() = if (crimson) "crimsonAlbums" else "albumTheme"
     var albumTheme: Int
-        get() = prefs.getInt(themeKey, if (crimson) 3 else 1)
+        get() = prefs.getInt(themeKey, if (crimson) 0 else 1)
         set(v) { prefs.edit().putInt(themeKey, v).apply() }
     /** library filter by quality: 0 all, 1 lossy, 2 CD, 3 hi-res, 4 DSD */
     var qualityFilter: Int

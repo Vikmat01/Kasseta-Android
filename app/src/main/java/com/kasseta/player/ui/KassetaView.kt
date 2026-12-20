@@ -51,7 +51,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
     private var insetTop = 0f
     private var bottomSystem = 0f
-    private val navHeight get() = if (App.crimson && height > width && height > g.dp(560f)) g.dp(44f) else 0f
+    private val navHeight get() = if (App.crimson && height > width && height > g.dp(500f)) min(width*.15f, g.dp(56f)) else 0f
     private val insetBottom get() = bottomSystem + navHeight
     private var insetLeft = 0f
     private var insetRight = 0f
@@ -101,6 +101,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         if (aodStart >= 0) { closeAod(); return true }
         if (picker != null && sheet == null) { picker = null; invalidate(); return true }
         if (sheet != null) { closeSheet(); return true }
+        if (portraitCrimson && topScr.kind==Kind.PLAYER && showLyrics) { showLyrics=false; invalidate(); return true }
         if (stack.size > 1) {
             trFrom = stack.removeAt(stack.size - 1)
             trPush = false
@@ -127,6 +128,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     private class Sheet(val title: String, val sub: String, val items: List<SheetItem>, val closeOnTap: Boolean) {
         var scroll = 0f
         var maxScroll = 0f
+        var cards = emptyList<SheetItem>()
     }
 
     private var sheet: Sheet? = null
@@ -2148,6 +2150,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
     private fun drawPlayer(c: Canvas) {
         val tr = engine.currentTrack()
+        if (tr != null && portraitCrimson && showLyrics && com.kasseta.player.Lyrics.loaded(tr) && com.kasseta.player.Lyrics.get(tr)==null) showLyrics=false
         if (tr != null && portraitCrimson && !showLyrics && App.vizMode == Viz.OFF) {
             crimsonPlayer(c,tr)
             return
@@ -2829,7 +2832,8 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val x = if (drawer) insetLeft - w * (1f - ease(a)) else (width - w) / 2
         val tp = g.text(g.fonts.bold, 18f, C.TEXT)
         val headH = g.dp(20f) + g.lineH(tp) + (if (s.sub.isNotEmpty()) g.dp(20f) else 0f) + g.dp(10f)
-        val fullH = headH + s.items.size * rh + g.dp(12f) + insetBottom
+        val cardsH = if (s.cards.isEmpty()) 0f else g.dp(98f)
+        val fullH = headH + cardsH + s.items.size * rh + g.dp(12f) + insetBottom
         val maxH = height - insetTop - g.dp(40f)
         val h = if (drawer) height - insetTop else min(fullH, maxH)
         s.maxScroll = max(0f, fullH - h)
@@ -2853,6 +2857,21 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         yy += g.lineH(tp)
         if (s.sub.isNotEmpty()) { g.drawText(c, s.sub, x + g.dp(24f), yy + g.dp(2f), g.text(g.fonts.reg, 13f, C.TEXT2), w - g.dp(48f)); yy += g.dp(20f) }
         yy += g.dp(10f)
+        if (s.cards.isNotEmpty()) {
+            val gap = g.dp(12f)
+            val cw = (w - 3*gap)/2
+            for ((i, card) in s.cards.withIndex()) {
+                val left = x + gap + i*(cw+gap)
+                val ch = cardsH-gap
+                g.vgrad(c,left,yy,cw,ch,g.dp(3f),C.hex(0x21212D),C.hex(0x50152B))
+                g.drawText(c,card.label,left+gap,yy+gap,g.text(g.fonts.semi,14f,C.TEXT),cw-2*gap)
+                if (i==0) g.iconQueue(c,left+cw-2*gap,yy+ch-2*gap,g.dp(20f),C.ACCENT)
+                else g.drawTextRight(c,"♥",left+cw-gap,yy+ch-g.dp(38f),g.text(g.fonts.bold,22f,C.ACCENT))
+                if (interactive && a>.9f && yy+ch>y)
+                    hit(left,max(y,yy),left+cw,yy+ch,"card$i") { card.action() }
+            }
+            yy += cardsH
+        }
         val lp = g.text(g.fonts.reg, 15.5f, C.TEXT)
         for ((i, it) in s.items.withIndex()) {
             if (yy + rh < y) { yy += rh; continue }
@@ -2917,6 +2936,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
     fun returnHome() {
         if (aodStart >= 0) closeAod()
+        cfDragKey = null
         box = null
         picker = null
         sheet = null
@@ -3063,7 +3083,17 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
                 }
             })
         }
-        openSheet(Sheet("Плейлисты", add?.title ?: "", items, true))
+        val screen = Sheet("Плейлисты", add?.title ?: "", items, true)
+        if (add == null && App.crimson) {
+            screen.cards = listOf(
+                SheetItem("Недавние") {
+                    collection("Недавние", lib.tracks.filter { Playlists.time(it.id) > 0 }.sortedByDescending { Playlists.time(it.id) })
+                },
+                SheetItem("Избранное") { savedList(Playlists.favorites) }
+            )
+            items.add(SheetItem("Очередь") { push(Scr(Kind.QUEUE)) })
+        }
+        openSheet(screen)
     }
 
     private fun crimsonNav(c: Canvas) {
@@ -3074,8 +3104,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         g.fill.color = C.BG
         c.drawRect(0f, y, w, y + h, g.fill)
         val r = g.dp(9f)
-        for (i in intArrayOf(-1, 1)) for (j in intArrayOf(-1, 1))
-            g.circle(c, w/6 + i*r*0.55f, mid + j*r*0.55f, r*0.34f, C.TEXT)
+        gridMark(c,w/6,mid,r)
         val x = w/2
         g.line(c, x-r, mid, x, mid-r, 2f, C.TEXT)
         g.line(c, x, mid-r, x+r, mid, 2f, C.TEXT)
@@ -3083,7 +3112,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         g.line(c, x+r, mid, x+r, mid+r, 2f, C.TEXT)
         g.line(c, x-r, mid+r, x+r, mid+r, 2f, C.TEXT)
         g.iconBack(c, w*5/6, mid, r*2, C.TEXT)
-        hit(0f,y,w/3,y+h,"library") { if (homeVisible && topScr.kind==Kind.LIBRARY) playlists() else navigation() }
+        hit(0f,y,w/3,y+h,"library") { playlists() }
         hit(w/3,y,w*2/3,y+h,"home") { returnHome() }
         hit(w*2/3,y,w,y+h,"goBack") { if (!back()) navigation() }
     }
