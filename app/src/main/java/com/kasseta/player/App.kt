@@ -95,9 +95,18 @@ object App {
         get() = prefs.getInt("rg", 0)
         set(v) { prefs.edit().putInt("rg", v).apply(); applySettings(); engine.reapplySettings() }
     /** album shelf look: 0 covers, 1 CD jewel cases, 2 cassette boxes, 3 Cover Flow */
+    var crimson: Boolean
+        get() = prefs.getBoolean("crimson", false)
+        set(v) { prefs.edit().putBoolean("crimson", v).apply() }
+
+    var coverView: Boolean
+        get() = prefs.getBoolean("coverView", false)
+        set(v) { prefs.edit().putBoolean("coverView", v).apply() }
+
+    private val themeKey get() = if (crimson) "crimsonAlbums" else "albumTheme"
     var albumTheme: Int
-        get() = prefs.getInt("albumTheme", 1)
-        set(v) { prefs.edit().putInt("albumTheme", v).apply() }
+        get() = prefs.getInt(themeKey, if (crimson) 3 else 1)
+        set(v) { prefs.edit().putInt(themeKey, v).apply() }
     /** library filter by quality: 0 all, 1 lossy, 2 CD, 3 hi-res, 4 DSD */
     var qualityFilter: Int
         get() = prefs.getInt("qfilter", 0)

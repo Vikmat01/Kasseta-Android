@@ -181,6 +181,16 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     private var discOut = 0f
     private var discTrackId: String? = null
     private var discTrackChangedAt = -10f
+    private val staticCover get() = App.crimson || App.coverView
+    private fun nextVisual() {
+        when {
+            App.coverView -> { App.coverView = false; App.cdView = false }
+            App.cdView -> App.coverView = true
+            else -> App.cdView = true
+        }
+        invalidate()
+    }
+
     private var viewAnim = if (App.cdView) 1f else 0f
     private var seekDrag = -1f
     /** press-and-hold on next / previous: 1 forward, -1 rewind, 0 off */
@@ -432,7 +442,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         updateSearchField()
 
         if (animating) postInvalidateOnAnimation()
-        else if (engine.isPlaying) postInvalidateDelayed(if (topScr.kind == Kind.PLAYER) 16 else 50)
+        else if (engine.isPlaying) postInvalidateDelayed(if (topScr.kind == Kind.PLAYER && !staticCover) 16 else 150)
         else if (App.scanning) postInvalidateDelayed(80)
     }
 
@@ -448,14 +458,14 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         scanFast = false
         scanWasPlaying = engine.isPlaying
         if (scanWasPlaying) engine.pause()
-        if (!App.cdView) Sfx.windStart(dir)
+        if (!staticCover && !App.cdView) Sfx.windStart(dir)
         invalidate()
     }
 
     private fun scanEnd() {
         if (scanDir == 0) return
         scanDir = 0
-        Sfx.windStop(!App.cdView)
+        Sfx.windStop(!staticCover && !App.cdView)
         engine.seekTo(scanPos.toLong())
         if (scanWasPlaying) engine.resume()
         invalidate()
@@ -471,7 +481,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         if (scanDir != 0) {
             val d = engine.durationMs().toFloat()
             scanTime += dt
-            if (!scanFast && scanTime > 1.5f) { scanFast = true; if (!App.cdView) Sfx.windFaster() }
+            if (!scanFast && scanTime > 1.5f) { scanFast = true; if (!staticCover && !App.cdView) Sfx.windFaster() }
             scanPos = (scanPos + scanDir * scanSpeed() * dt * 1000f).coerceIn(0f, max(0f, d - 1000f))
             anim = true
         }
@@ -512,7 +522,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
             if (abs(tabAnim - tab) < 0.01f) tabAnim = tab.toFloat()
             anim = true
         }
-        if (topScr.kind == Kind.PLAYER && (playing || abs(discSpeed) > 0.01f)) anim = true
+        if (topScr.kind == Kind.PLAYER && (!staticCover || App.vizMode != Viz.OFF) && (playing || abs(discSpeed) > 0.01f)) anim = true
         // cover flow easing
         for ((_, st) in cfState) {
             if (cfDragKey != null) continue
@@ -533,6 +543,13 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     }
 
     private fun drawScreen(c: Canvas, s: Scr) {
+        if (App.crimson) {
+            val ai = currentAlbumIdx()
+            val tint = if (s.kind == Kind.PLAYER && ai in lib.albums.indices)
+                stripColor(lib.albums[ai], com.kasseta.player.Covers.get(lib, ai, 128))
+                else C.hex(0x400917)
+            g.vgrad(c, 0f, 0f, width.toFloat(), height * 0.88f, 0f, tint, C.BG)
+        }
         when (s.kind) {
             Kind.LIBRARY -> drawLibrary(c)
             Kind.ARTIST -> drawArtist(c, s)
@@ -804,8 +821,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
             p.color = if (on) C.TEXT else C.TEXT2
             g.drawText(c, name, x + pad / 2, y + (h - g.lineH(p)) / 2, p)
             hit(x, max(y, vTop), x + w, y + h, "th$i") {
-                App.albumTheme = i
-                tabScroll[1] = 0f
+                switchAlbumView(i)
                 invalidate()
             }
             x += w + g.dp(8f)
@@ -814,6 +830,16 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     }
 
     /** albums in the chosen theme; returns content height */
+    private var gridBanner = 0f
+    private var anchorAlbum = -1
+    private var restoreAlbum = -1
+    private fun switchAlbumView(i: Int) {
+        scroller.forceFinished(true)
+        restoreAlbum = anchorAlbum
+        App.albumTheme = i
+        invalidate()
+    }
+
     private fun drawAlbumsTab(c: Canvas, albums0: IntArray, key: String, scroll: Float, vTop: Float, vBot: Float, showArtist: Boolean): Float {
         ensureFilter()
         val albums = if (App.qualityFilter == 0) albums0 else albums0.filter { fAlbumOk.getOrElse(it) { true } }.toIntArray()
@@ -824,9 +850,16 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
             return vBot - vTop
         }
         val bh = if (key == "lib") aodBanner(c, vTop + g.dp(10f) - scroll, vTop, vBot) else 0f
-        val qh = qualityChips(c, vTop + g.dp(10f) + bh - scroll, vTop, vBot)
-        val ch = themeChips(c, vTop + g.dp(10f) + bh + qh - scroll, vTop, vBot)
-        return drawAlbumGrid(c, albums, scroll, vTop, vBot, bh + qh + ch, showArtist)
+        gridBanner = bh
+        val pinned = vTop + g.dp(10f) + max(0f, bh - scroll)
+        val qh = qualityChips(c, pinned, vTop, vBot)
+        val ch = themeChips(c, pinned + qh, vTop, vBot)
+        val gridTop = pinned + qh + ch
+        c.save()
+        c.clipRect(0f, gridTop, width.toFloat(), vBot)
+        val grid = drawAlbumGrid(c, albums, max(0f, scroll - bh), gridTop, vBot, 0f, showArtist)
+        c.restore()
+        return g.dp(10f) + bh + qh + ch + grid
     }
 
     private val stripColors = HashMap<String, Int>()
@@ -864,6 +897,16 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val capH = if (theme == 2) 0f else g.dp(50f)
         val ch = imgH + capH
         val rows = (albums.size + cols - 1) / cols
+        if (collect && restoreAlbum >= 0) {
+            val idx = albums.indexOf(restoreAlbum)
+            restoreAlbum = -1
+            if (idx >= 0) {
+                val offset = if (idx < cols) 0f else (idx / cols) * (ch + gap) + gridBanner
+                if (topScr.kind == Kind.LIBRARY) tabScroll[1] = offset else topScr.scroll = offset
+                invalidate()
+            }
+        }
+        if (collect) anchorAlbum = albums.getOrNull((scroll / (ch + gap)).toInt() * cols) ?: -1
         val cur = currentAlbumIdx()
         val pt = g.text(g.fonts.semi, 14f, C.TEXT_DIM)
         val firstRow = max(0, ((scroll - topOffset) / (ch + gap)).toInt() - 1)
@@ -1194,7 +1237,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         var x = padL
         x += chip(c, x, y, h, themeNames[3], "cfTheme", true, true) {
             openSheet(Sheet("Вид альбомов", "", themeNames.mapIndexed { i, n ->
-                SheetItem(n, { if (App.albumTheme == i) "✓" else "" }) { App.albumTheme = i; tabScroll.fill(0f); closeSheet() }
+                SheetItem(n, { if (App.albumTheme == i) "✓" else "" }) { switchAlbumView(i); closeSheet() }
             }, closeOnTap = false))
         } + g.dp(8f)
         ensureFilter()
@@ -1233,6 +1276,11 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val loop = n >= 5
         val st = cfState.getOrPut(key) { floatArrayOf(0f, 0f) }
         if (!loop) { st[0] = st[0].coerceIn(0f, (n - 1).toFloat()); st[1] = st[1].coerceIn(0f, (n - 1).toFloat()) }
+        if (collect && restoreAlbum >= 0) {
+            val idx = albums.indexOf(restoreAlbum)
+            if (idx >= 0) { st[0] = idx.toFloat(); st[1] = st[0] }
+            restoreAlbum = -1
+        }
         val pos = st[0]
         fun wrap(i: Int) = ((i % n) + n) % n
         /** signed distance of slot i from the centre, the short way round in a loop */
@@ -1269,8 +1317,16 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         fun quad(d: Float, reflect: Boolean): FloatArray {
             val a = min(abs(d), 1f)
             val sg = if (d < 0) -1f else 1f
+            if (App.crimson) {
+                val x = cx + d * s * 1.12f
+                val side = s * (1f - 0.12f * a)
+                val y = cy - side / 2
+                return floatArrayOf(x-side/2,y,x+side/2,y,x+side/2,y+side,x-side/2,y+side)
+            }
             val th = sg * a * 64f * PI.toFloat() / 180f
-            val xoff = sg * (a * s * 0.64f + max(0f, abs(d) - 1f) * s * 0.2f)
+            // Keep the inner edges apart when depth order reverses at half a slot.
+            val clearance = 0.15f * kotlin.math.sin(a * PI.toFloat())
+            val xoff = sg * ((a * 0.64f + clearance) * s + max(0f, abs(d) - 1f) * s * 0.2f)
             // pushed back far enough that the inner edge stays behind the front cover
             val zoff = a * s * 0.66f
             val ct = kotlin.math.cos(th); val stt = kotlin.math.sin(th)
@@ -1299,7 +1355,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val fadeIn = if (cfShuffleAt == 0L) 255 else (255 * (1f - (1f - sh) * (1f - sh))).toInt()
         if (sh < 1f) postInvalidateOnAnimation()
         // reflections on a glossy floor
-        for ((i, d) in vis) drawQuad(coverBitmap(albums[i], px), quad(d, true), fadeIn * 85 / 255)
+        if (!App.crimson) for ((i, d) in vis) drawQuad(coverBitmap(albums[i], px), quad(d, true), fadeIn * 85 / 255)
         val floor = cy + s * 0.5f
         val fl = s * (if (land) 0.3f else 0.62f)
         g.vgrad(c, 0f, floor, w, fl, 0f, C.argb(120, 0x000000), C.BG)
@@ -1310,6 +1366,13 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
             val q = quad(d, false)
             val a = min(abs(d), 1f)
             if (a < 0.5f) g.poly(c, C.argb(90, 0x000000), q[6] - s * 0.02f, q[7], q[4] + s * 0.02f, q[5], q[4] - s * 0.04f, q[5] + s * 0.035f, q[6] + s * 0.04f, q[7] + s * 0.035f)
+            if (App.crimson) {
+                if (q[2] < 0f || q[0] > w) continue
+                val ai = albums[i]
+                cases.jewel(c, q[0], q[1], q[2]-q[0], com.kasseta.player.Covers.get(lib, ai, px),
+                    lib.albums[ai].name, ai == currentAlbumIdx())
+                continue
+            }
             drawQuad(coverBitmap(albums[i], px), q, fadeIn)
             val dark = (a * 0.18f + max(0f, min(abs(d), 6f) - 1f) / 5f * 0.5f).coerceIn(0f, 0.7f)
             if (dark > 0.02f) g.poly(c, C.argb((dark * 255).toInt(), 0x000000), q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7])
@@ -1318,6 +1381,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         // caption of the centre album
         val ci = if (loop) wrap(c0) else c0.coerceIn(0, n - 1)
         val ai = albums[ci]
+        if (collect) anchorAlbum = ai
         val al = lib.albums[ai]
         var ty = floor + g.dp(if (land) 6f else 22f)
         val tw = if (land) w * 0.5f else w - g.dp(48f)
@@ -1808,7 +1872,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     private fun drawMini(c: Canvas) {
         val tr = engine.currentTrack() ?: return
         val y = height - insetBottom - miniH
-        g.fill.color = C.hex(0x0C0C0E)
+        g.fill.color = if (App.crimson) C.SURF else C.hex(0x0C0C0E)
         c.drawRect(0f, y, width.toFloat(), height.toFloat(), g.fill)
         g.fill.color = C.LINE
         c.drawRect(0f, y, width.toFloat(), y + 1, g.fill)
@@ -1819,7 +1883,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val cx = padL
         val cy = y + (miniH - cs) / 2
         if (pressedKey == "mini") { g.fill.color = C.SEL; c.drawRect(0f, y + 2, width.toFloat(), height.toFloat(), g.fill) }
-        cover(c, App.albumOf(tr), cx, cy, cs, g.dp(6f))
+        cover(c, App.albumOf(tr), cx, cy, cs, if (App.crimson) cs / 2 else g.dp(6f))
         val bx = width - insetRight - g.dp(36f)
         val px = bx - g.dp(52f)
         val tx = cx + cs + g.dp(12f)
@@ -1930,6 +1994,13 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         var usedTop = vy; var usedBot = vy + vh
         if (lyrOn) {
             drawLyricsPanel(c, lyr!!, vx, vy, vw, vh, landscape)
+        } else if (staticCover) {
+            val size = min(vw * 0.9f, vh)
+            usedTop = vy + (vh - size) / 2
+            usedBot = usedTop + size
+            cover(c, albumIdx, vx + (vw - size) / 2, usedTop, size, 0f)
+            if (!App.crimson) hit(vx, usedTop, vx + vw, usedBot, "visual") { nextVisual() }
+            else hit(vx, usedTop, vx + vw, usedBot, "visual") { trackMenu(tr) }
         } else {
             val va = viewAnim
             val cw = min(vh * Cassette.CW / Cassette.CH, vw)
@@ -1965,7 +2036,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
                 c.restore()
             }
             c.restore()
-            hit(vx, usedTop, vx + vw, usedBot, "visual") { App.cdView = !App.cdView; invalidate() }
+            hit(vx, usedTop, vx + vw, usedBot, "visual") { nextVisual() }
         }
         // info block: right under the picture in portrait, centred on the right in landscape
         val vizOn = App.vizMode != Viz.OFF
@@ -1995,7 +2066,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         g.drawTextCenter(c, tr.title, icx, iy, tp, iw)
         iy += g.lineH(tp) + g.dp(2f)
         val sp = g.text(g.fonts.semi, 14.5f, C.ACCENT2)
-        val subLine = "${tr.artist}  —  ${tr.album.ifBlank { al?.name ?: "" }}"
+        val subLine = if (App.crimson) tr.artist else "${tr.artist}  —  ${tr.album.ifBlank { al?.name ?: "" }}"
         g.drawTextCenter(c, subLine, icx, iy, sp, iw)
         if (al != null) hit(ix0, iy - g.dp(4f), ix1, iy + g.lineH(sp) + g.dp(4f), "pal") { push(Scr(Kind.ALBUM, al.key)) }
         iy += g.lineH(sp) + g.dp(10f)
@@ -2548,7 +2619,16 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
     private fun openMenu() {
         val items = ArrayList<SheetItem>()
-        items.add(SheetItem("Вид плеера", { if (App.cdView) "CD" else "кассета" }) { App.cdView = !App.cdView })
+        items.add(SheetItem("Тема интерфейса", { if (App.crimson) "Crimson" else "Kasseta Classic" }) {
+            App.crimson = !App.crimson
+            scroller.forceFinished(true)
+            closeSheet()
+            if (topScr.kind == Kind.LIBRARY && App.crimson) setTab(1)
+            invalidate()
+        })
+        if (!App.crimson) items.add(SheetItem("Вид плеера", {
+            if (App.coverView) "обложка" else if (App.cdView) "CD" else "кассета"
+        }) { nextVisual() })
         items.add(SheetItem("Ориентация экрана", { if (App.landscape) "горизонтальная" else "вертикальная" }) {
             App.landscape = !App.landscape; host.applyOrientation()
         })

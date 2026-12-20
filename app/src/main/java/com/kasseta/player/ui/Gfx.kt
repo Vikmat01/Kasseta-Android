@@ -25,17 +25,17 @@ import kotlin.math.sin
 /** Kasseta palette — the same as on TrimUI. */
 object C {
     const val BG = 0xFF000000.toInt()
-    const val SURF = 0xFF101012.toInt()
-    const val SURF2 = 0xFF19191C.toInt()
-    const val SEL = 0xFF1D1D21.toInt()
+    val SURF get() = if (com.kasseta.player.App.crimson) hex(0x1B1016) else 0xFF101012.toInt()
+    val SURF2 get() = if (com.kasseta.player.App.crimson) hex(0x29131A) else 0xFF19191C.toInt()
+    val SEL get() = if (com.kasseta.player.App.crimson) hex(0x471323) else 0xFF1D1D21.toInt()
     const val LINE = 0xFF26262B.toInt()
     const val TEXT = 0xFFF3F3F3.toInt()
     const val TEXT_DIM = 0xFFE2E2E2.toInt()
     const val TEXT2 = 0xFF9B9BA1.toInt()
-    const val TEXT3 = 0xFF5D5D63.toInt()
-    const val ACCENT = 0xFFE5245E.toInt()
-    const val ACCENT2 = 0xFFFF7D9C.toInt()
-    const val CHIP = 0xFF2B2B30.toInt()
+    val TEXT3 get() = if (com.kasseta.player.App.crimson) hex(0xACA0A6) else 0xFF5D5D63.toInt()
+    val ACCENT get() = if (com.kasseta.player.App.crimson) hex(0xD91D40) else 0xFFE5245E.toInt()
+    val ACCENT2 get() = if (com.kasseta.player.App.crimson) hex(0xFFA0AC) else 0xFFFF7D9C.toInt()
+    val CHIP get() = if (com.kasseta.player.App.crimson) hex(0x371721) else 0xFF2B2B30.toInt()
 
     fun hex(rgb: Int) = 0xFF000000.toInt() or rgb
     fun argb(a: Int, rgb: Int) = (a shl 24) or (rgb and 0xFFFFFF)
