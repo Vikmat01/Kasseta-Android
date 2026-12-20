@@ -32,6 +32,7 @@ class MainActivity : Activity(), KassetaView.Host {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingAlbum = savedInstanceState?.getString("pendingAlbum")
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.BLACK
         if (Build.VERSION.SDK_INT >= 30) {
@@ -137,6 +138,54 @@ class MainActivity : Activity(), KassetaView.Host {
         } else {
             requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 1)
         }
+    }
+
+    private var pendingAlbum: String? = null
+
+    override fun chooseArtwork(key: String) {
+        pendingAlbum = key
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        try {
+            startActivityForResult(pick, 72)
+        } catch (_: android.content.ActivityNotFoundException) {
+            try {
+                startActivityForResult(pick.setAction(Intent.ACTION_GET_CONTENT), 72)
+            } catch (_: android.content.ActivityNotFoundException) {
+                pendingAlbum = null
+                artworkMessage("Установите файловый менеджер для выбора изображения")
+            }
+        }
+    }
+
+    private fun artworkMessage(text: String) {
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pendingAlbum", pendingAlbum)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 72) return
+        val key = pendingAlbum ?: return
+        pendingAlbum = null
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        Thread({
+            val saved = try {
+                Covers.importImage(contentResolver, uri, key)
+                true
+            } catch (_: Exception) { false }
+            runOnUiThread {
+                if (saved) view.artworkChanged(key)
+                artworkMessage(if (saved) "Обложка сохранена" else "Не удалось открыть или сохранить изображение")
+            }
+        }, "kasseta-artwork").start()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

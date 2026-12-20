@@ -20,7 +20,13 @@ object Playlists {
         return List(arr.length()) { arr.getString(it) }
     }
     fun names() = listOf(favorites) + read("names")
+    private var favoriteSet: Set<String>? = null
+    fun isFavorite(id: String): Boolean {
+        val set = favoriteSet ?: read("list:$favorites").toHashSet().also { favoriteSet = it }
+        return id in set
+    }
     fun save(key: String, ids: List<String>) {
+        if (key == "list:$favorites") favoriteSet = null
         data.edit().putString(key, JSONArray(ids).toString()).apply()
     }
     fun toggle(name: String, id: String) {

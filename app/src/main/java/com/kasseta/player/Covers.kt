@@ -38,6 +38,27 @@ object Covers {
     private fun userFile(album: Album) = File(userDir, md5(album.key) + ".jpg")
     fun hasUserCover(album: Album) = userFile(album).exists()
 
+    /** Decode off the UI thread with EXIF orientation and a bounded output size. */
+    fun importImage(resolver: android.content.ContentResolver, uri: android.net.Uri, key: String) {
+        val src = android.graphics.ImageDecoder.createSource(resolver, uri)
+        val bitmap = android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            val w = info.size.width
+            val h = info.size.height
+            val scale = minOf(1.0, 1536.0 / maxOf(w, h))
+            decoder.setTargetSize(maxOf(1, (w * scale).toInt()), maxOf(1, (h * scale).toInt()))
+        }
+        val tmp = File.createTempFile("cover", ".tmp", userDir)
+        try {
+            tmp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+            android.system.Os.rename(tmp.absolutePath, File(userDir, md5(key) + ".jpg").absolutePath)
+            forgetKey(key)
+        } finally {
+            tmp.delete()
+            bitmap.recycle()
+        }
+    }
+
     /** saves a downloaded picture as the album's cover; false if it is not an image */
     fun setUserCover(album: Album, bytes: ByteArray): Boolean {
         val probe = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -51,13 +72,15 @@ object Covers {
     fun removeUserCover(album: Album) { userFile(album).delete(); forget(album) }
 
     /** drops every cached size of this album's cover so it is read again */
-    private fun forget(album: Album) {
+    private fun forget(album: Album) = forgetKey(album.key)
+
+    private fun forgetKey(albumKey: String) {
         for (b in listOf(96, 192, 384, 640, 1024)) {
-            val k = album.key + "@" + b
+            val k = albumKey + "@" + b
             mem.remove(k)
             File(diskDir, md5(k) + ".jpg").delete()
         }
-        synchronized(missing) { missing.remove(album.key) }
+        synchronized(missing) { missing.remove(albumKey) }
         main.post { onLoaded?.invoke() }
     }
 

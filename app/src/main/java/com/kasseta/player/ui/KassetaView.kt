@@ -29,6 +29,7 @@ import kotlin.math.min
 @SuppressLint("ViewConstructor")
 class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.Listener {
     interface Host {
+        fun chooseArtwork(key: String)
         fun requestStorage()
         fun finishApp()
         /** shows the system text field for search at the given place (px), or hides it */
@@ -878,6 +879,11 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         return g.dp(10f) + bh + qh + ch + grid
     }
 
+    fun artworkChanged(key: String) {
+        stripColors.remove(key)
+        invalidate()
+    }
+
     private val stripColors = HashMap<String, Int>()
 
     /** a dark version of the cover's average colour, for the J-card */
@@ -1313,7 +1319,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         else min(w * 0.68f, (stageH - capH - g.dp(30f)) / 1.3f)
         if (s <= 1f) return
         val cx = w / 2
-        val cy = top + g.dp(if (land) 4f else 18f) + s / 2 + max(0f, (stageH - capH - s * (if (land) 1.1f else 1.3f)) * (if (land) 0.35f else 0.5f))
+        val cy = (if (App.crimson && !land) top + g.dp(44f) else top) + g.dp(if (land) 4f else 18f) + s / 2 + max(0f, (stageH - capH - s * (if (land) 1.1f else 1.3f)) * (if (land) 0.35f else 0.5f))
         val f = s * 2.8f
         val px = Covers_bucket(s)
         // spotlight behind the centre cover
@@ -1424,10 +1430,17 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
             val cp = g.text(g.fonts.reg, 12f, C.TEXT3)
             g.drawText(c, "${ci + 1} / $n", padL, by + (bh - g.lineH(cp)) / 2, cp)
         } else {
+        if (App.crimson) ty = top + g.dp(4f)
         val tp = g.text(g.fonts.bold, 20f, if (ai == currentAlbumIdx()) C.ACCENT else C.TEXT)
         g.drawTextCenter(c, al.name, cx, ty, tp, tw); ty += g.lineH(tp)
         val ap = g.text(g.fonts.semi, 14.5f, C.ACCENT2)
         g.drawTextCenter(c, al.artist, cx, ty, ap, tw); ty += g.lineH(ap) + g.dp(2f)
+        if (App.crimson) {
+            ty = floor
+            g.line(c, padL, ty, padR, ty, g.dp(2f), C.LINE)
+            g.circle(c, padL + (padR-padL)*ci/max(1,n-1), ty, g.dp(4f), C.ACCENT)
+            ty += g.dp(10f)
+        }
         val t0 = al.tracks.firstOrNull()?.let { lib.tracks[it] }
         val meta = listOf(if (al.year > 0) al.year.toString() else "", plural(al.tracks.size, "трек", "трека", "треков"), t0?.qualityLine ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
         g.drawTextCenter(c, meta, cx, ty, g.text(g.fonts.reg, 12.5f, C.TEXT2), tw); ty += g.dp(26f)
@@ -2079,44 +2092,64 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         // titles
         val icx = (ix0 + ix1) / 2
         val iw = ix1 - ix0
-        val tp = g.text(g.fonts.bold, 22f, C.TEXT)
-        g.drawTextCenter(c, tr.title, icx, iy, tp, iw)
-        iy += g.lineH(tp) + g.dp(2f)
-        val sp = g.text(g.fonts.semi, 14.5f, C.ACCENT2)
-        val subLine = if (App.crimson) tr.artist else "${tr.artist}  —  ${tr.album.ifBlank { al?.name ?: "" }}"
-        g.drawTextCenter(c, subLine, icx, iy, sp, iw)
-        if (al != null) hit(ix0, iy - g.dp(4f), ix1, iy + g.lineH(sp) + g.dp(4f), "pal") { push(Scr(Kind.ALBUM, al.key)) }
-        iy += g.lineH(sp) + g.dp(10f)
-        // format badge + output line
-        val qp = g.text(g.fonts.semi, 11.5f, C.TEXT)
-        val fmt = tr.formatName
-        val qual = tr.qualityLine.removePrefix("$fmt · ")
-        val bw = qp.measureText(fmt) + g.dp(14f)
-        val qr = g.text(g.fonts.reg, 12.5f, C.TEXT2)
-        val qw = bw + g.dp(8f) + qr.measureText(qual)
-        val bx = icx - qw / 2
-        val bh = g.dp(20f)
-        g.rrect(c, bx, iy, bw, bh, g.dp(6f), if (tr.dsdRate > 0 || Track.isLossless(tr.codec)) C.hex(0x3A1220) else C.CHIP)
-        qp.color = if (tr.dsdRate > 0 || Track.isLossless(tr.codec)) C.ACCENT2 else C.TEXT
-        g.drawText(c, fmt, bx + g.dp(7f), iy + (bh - g.lineH(qp)) / 2, qp)
-        g.drawText(c, qual, bx + bw + g.dp(8f), iy + (bh - g.lineH(qr)) / 2, qr)
-        iy += bh + g.dp(6f)
-        // landscape with the visualizer: no room for the output line
-        if (!(landscape && vizOn)) {
-            val out = engine.outputLine
-            if (out.isNotEmpty()) g.drawTextCenter(c, out, icx, iy, g.text(g.fonts.reg, 11.5f, C.TEXT3), iw)
-            iy += g.dp(26f)
-        } else iy += g.dp(8f)
+        if (App.crimson && !landscape) {
+            val fav = Playlists.isFavorite(tr.id)
+            val heart = ix0 + g.dp(19f)
+            g.drawTextCenter(c, if (fav) "♥" else "♡", heart, iy, g.text(g.fonts.reg, 22f, if (fav) C.ACCENT else C.TEXT))
+            hit(ix0, iy-g.dp(8f), ix0+g.dp(44f), iy+g.dp(34f), "favorite") {
+                Playlists.toggle(Playlists.favorites, tr.id)
+                invalidate()
+            }
+            g.iconMenu(c, ix1-g.dp(18f), iy+g.dp(12f), g.dp(18f), C.TEXT)
+            hit(ix1-g.dp(44f), iy-g.dp(8f), ix1, iy+g.dp(34f), "details") { trackMenu(tr) }
+            g.drawTextCenter(c, tr.qualityLine, icx, iy+g.dp(6f), g.text(g.fonts.reg,12f,C.TEXT2), iw-g.dp(90f))
+            iy += g.dp(42f)
+            g.drawTextCenter(c, tr.title, icx, iy, g.text(g.fonts.bold,20f,C.TEXT), iw)
+            iy += g.dp(29f)
+            g.drawTextCenter(c, tr.artist, icx, iy, g.text(g.fonts.reg,15f,C.TEXT2), iw)
+            if (al != null) hit(ix0,iy,ix1,iy+g.dp(32f),"pal") { push(Scr(Kind.ALBUM, al.key)) }
+            iy += g.dp(36f)
+        } else {
+            val tp = g.text(g.fonts.bold, 22f, C.TEXT)
+            g.drawTextCenter(c, tr.title, icx, iy, tp, iw)
+            iy += g.lineH(tp) + g.dp(2f)
+            val sp = g.text(g.fonts.semi, 14.5f, C.ACCENT2)
+            val subLine = if (App.crimson) tr.artist else "${tr.artist}  —  ${tr.album.ifBlank { al?.name ?: "" }}"
+            g.drawTextCenter(c, subLine, icx, iy, sp, iw)
+            if (al != null) hit(ix0, iy - g.dp(4f), ix1, iy + g.lineH(sp) + g.dp(4f), "pal") { push(Scr(Kind.ALBUM, al.key)) }
+            iy += g.lineH(sp) + g.dp(10f)
+            // format badge + output line
+            val qp = g.text(g.fonts.semi, 11.5f, C.TEXT)
+            val fmt = tr.formatName
+            val qual = tr.qualityLine.removePrefix("$fmt · ")
+            val bw = qp.measureText(fmt) + g.dp(14f)
+            val qr = g.text(g.fonts.reg, 12.5f, C.TEXT2)
+            val qw = bw + g.dp(8f) + qr.measureText(qual)
+            val bx = icx - qw / 2
+            val bh = g.dp(20f)
+            g.rrect(c, bx, iy, bw, bh, g.dp(6f), if (tr.dsdRate > 0 || Track.isLossless(tr.codec)) C.hex(0x3A1220) else C.CHIP)
+            qp.color = if (tr.dsdRate > 0 || Track.isLossless(tr.codec)) C.ACCENT2 else C.TEXT
+            g.drawText(c, fmt, bx + g.dp(7f), iy + (bh - g.lineH(qp)) / 2, qp)
+            g.drawText(c, qual, bx + bw + g.dp(8f), iy + (bh - g.lineH(qr)) / 2, qr)
+            iy += bh + g.dp(6f)
+            // landscape with the visualizer: no room for the output line
+            if (!(landscape && vizOn)) {
+                val out = engine.outputLine
+                if (out.isNotEmpty()) g.drawTextCenter(c, out, icx, iy, g.text(g.fonts.reg, 11.5f, C.TEXT3), iw)
+                iy += g.dp(26f)
+            } else iy += g.dp(8f)
+        }
 
         // progress
         val dur = tr.durMs
         val pos = if (scanDir != 0) scanPos.toLong() else if (seekDrag >= 0) (seekDrag * dur).toLong() else engine.positionMs()
         val px0 = ix0; val px1 = ix1
         val by = iy + g.dp(6f)
-        g.rrect(c, px0, by - g.dp(2f), px1 - px0, g.dp(4f), g.dp(2f), C.hex(0x2A2A2F))
+        val bar = g.dp(if (App.crimson) 1f else 2f)
+        g.rrect(c, px0, by - bar, px1 - px0, bar*2, bar, C.hex(0x2A2A2F))
         val pw = (px1 - px0) * prog
-        if (pw > 0) g.rrect(c, px0, by - g.dp(2f), max(pw, g.dp(4f)), g.dp(4f), g.dp(2f), C.ACCENT)
-        g.circle(c, px0 + pw, by, if (seekDrag >= 0) g.dp(9f) else g.dp(7f), C.TEXT)
+        if (pw > 0) g.rrect(c, px0, by - bar, max(pw, bar*2), bar*2, bar, C.ACCENT)
+        g.circle(c, px0 + pw, by, if (seekDrag >= 0) g.dp(9f) else g.dp(if (App.crimson) 4f else 7f), if (App.crimson) C.ACCENT else C.TEXT)
         val tpp = g.text(g.fonts.reg, 12f, C.TEXT2)
         g.drawText(c, fmtTime(pos), px0, by + g.dp(12f), tpp)
         g.drawTextRight(c, if (dur > 0) fmtTime(dur) else "–:––", px1, by + g.dp(12f), tpp)
@@ -2137,6 +2170,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val cx0 = icx - span / 2
         val step = span / 4
         val xs = FloatArray(5) { cx0 + it * step }
+        if (App.crimson) { xs[0] = cx0 + span; xs[4] = cx0 }
         // shuffle
         controlButton(c, xs[0], ccy, "shuf", g.dp(22f)) { engine.setShuffle(!engine.shuffle); toast(if (engine.shuffle) "Перемешивание включено" else "Перемешивание выключено") }
         g.iconShuffle(c, xs[0], ccy, g.dp(22f), if (engine.shuffle) C.ACCENT else C.TEXT2)
@@ -2145,7 +2179,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         g.iconSkip(c, xs[1], ccy, g.dp(26f), false, C.TEXT)
         // play
         val playing = engine.isPlaying || (scanDir != 0 && scanWasPlaying)
-        g.circle(c, xs[2], ccy, g.dp(34f), if (pressedKey == "play") C.ACCENT2 else C.ACCENT)
+        if (!App.crimson) g.circle(c, xs[2], ccy, g.dp(34f), if (pressedKey == "play") C.ACCENT2 else C.ACCENT)
         g.iconPlay(c, xs[2] + if (playing) 0f else g.dp(2f), ccy, g.dp(28f), playing, C.TEXT)
         hit(xs[2] - g.dp(38f), ccy - g.dp(38f), xs[2] + g.dp(38f), ccy + g.dp(38f), "play") { engine.toggle() }
         controlButton(c, xs[3], ccy, "next", g.dp(24f), hold = 1) { engine.next() }
@@ -2483,6 +2517,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
                 com.kasseta.player.Online.fetchFull(hit0) { bytes ->
                     val al = lib.albums.getOrNull(p.ai)
                     if (bytes != null && al != null && com.kasseta.player.Covers.setUserCover(al, bytes)) {
+                        artworkChanged(al.key)
                         toast("Обложка сохранена")
                         if (picker === p) picker = null
                     } else {
@@ -2817,6 +2852,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         if (com.kasseta.player.Lyrics.hasUser(tr)) items.add(SheetItem("Убрать скачанный текст") {
             com.kasseta.player.Lyrics.removeUser(tr); toast("Скачанный текст убран")
         })
+        if (ai >= 0) items.add(SheetItem("Выбрать обложку из файла") { host.chooseArtwork(lib.albums[ai].key) })
         if (ai >= 0) items.add(SheetItem("Найти обложку альбома") { openCoverPicker(ai) })
         val info = listOf(tr.formatName, tr.qualityLine.removePrefix(tr.formatName + " · "), fmtTime(tr.durMs)).joinToString(" · ")
         openSheet(Sheet(tr.title, "${tr.artist} · $info", items, closeOnTap = true))
@@ -2828,13 +2864,13 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val items = ArrayList<SheetItem>()
         items.add(SheetItem("Слушать") { playList(tracks, 0) })
         items.add(SheetItem("Перемешать") { playList(tracks, tracks.indices.random(), true) })
-        items.add(SheetItem("В плейлист…") { playlists(tr) })
+        items.add(SheetItem("Выбрать обложку из файла") { host.chooseArtwork(al.key) })
         items.add(SheetItem("Играть следующим") { engine.enqueue(tracks, true); toast("Альбом будет следующим") })
         items.add(SheetItem("В конец очереди") { engine.enqueue(tracks, false); toast("Альбом добавлен в очередь") })
         if (lib.artistIndex(al.artist) >= 0) items.add(SheetItem("Открыть исполнителя") { push(Scr(Kind.ARTIST, al.artist)) })
         items.add(SheetItem("Найти обложку в интернете") { openCoverPicker(ai) })
-        if (com.kasseta.player.Covers.hasUserCover(al)) items.add(SheetItem("Вернуть свою обложку") {
-            com.kasseta.player.Covers.removeUserCover(al); toast("Обложка из интернета убрана")
+        if (com.kasseta.player.Covers.hasUserCover(al)) items.add(SheetItem("Вернуть исходную обложку") {
+            com.kasseta.player.Covers.removeUserCover(al); artworkChanged(al.key); toast("Исходная обложка восстановлена")
         })
         openSheet(Sheet(al.name, al.artist, items, closeOnTap = true))
     }
