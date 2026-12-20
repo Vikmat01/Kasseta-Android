@@ -46,6 +46,20 @@ object App {
     private var savedQueue: List<Track>? = null
     var serviceRunning = false
 
+    private var sleepAt = 0L
+    private val sleepAction = Runnable {
+        sleepAt = 0L
+        if (engine.isPlaying) engine.pause()
+    }
+
+    fun sleepMinutes() = maxOf(0L, (sleepAt - android.os.SystemClock.uptimeMillis() + 59999L) / 60000L)
+
+    fun sleepIn(minutes: Int) {
+        main.removeCallbacks(sleepAction)
+        sleepAt = if (minutes > 0) android.os.SystemClock.uptimeMillis() + minutes * 60000L else 0L
+        if (minutes > 0) main.postAtTime(sleepAction, sleepAt)
+    }
+
     fun init(app: Application) {
         ctx = app
         prefs = app.getSharedPreferences("kasseta", Context.MODE_PRIVATE)
