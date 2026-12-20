@@ -2718,8 +2718,60 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         setTab(i)
     }
 
+    fun returnHome() {
+        if (aodStart >= 0) closeAod()
+        box = null
+        picker = null
+        sheet = null
+        sheetClosing = false
+        sheetAnim = 0f
+        libraryTab(tab)
+        updateSearchField()
+    }
+
+    private fun openSystem(action: String) {
+        try {
+            context.startActivity(android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: android.content.ActivityNotFoundException) {
+            if (action == android.provider.Settings.ACTION_HOME_SETTINGS) openSystem(android.provider.Settings.ACTION_SETTINGS)
+            else toast("Настройки недоступны на этом устройстве")
+        } catch (_: SecurityException) {
+            toast("Система ограничила доступ к настройкам")
+        }
+    }
+
+    private fun launcherItems(items: MutableList<SheetItem>) {
+        items.add(SheetItem("Приложения") { applications() })
+        items.add(SheetItem("Настройки Android") { openSystem(android.provider.Settings.ACTION_SETTINGS) })
+        items.add(SheetItem("Лаунчер по умолчанию") { openSystem(android.provider.Settings.ACTION_HOME_SETTINGS) })
+    }
+
+    private fun applications() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        val pm = context.packageManager
+        val entries = pm.queryIntentActivities(intent, 0)
+            .filter { it.activityInfo.exported && it.activityInfo.packageName != context.packageName }
+            .map { it.loadLabel(pm).toString() to android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+            .sortedBy { it.first.lowercase() }
+        val items = entries.map { (label, component) ->
+            SheetItem(label) {
+                try {
+                    context.startActivity(android.content.Intent.makeMainActivity(component)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    toast("Приложение недоступно")
+                } catch (_: SecurityException) {
+                    toast("Система запретила запуск приложения")
+                }
+            }
+        }
+        openSheet(Sheet("Приложения", "На устройстве: " + items.size, items, true))
+    }
+
     private fun navigation() {
         val items = ArrayList<SheetItem>()
+        launcherItems(items)
         items.add(SheetItem("Сейчас играет") { openPlayer() })
         tabNames.forEachIndexed { i, name -> items.add(SheetItem(name) { libraryTab(i) }) }
         items.add(SheetItem("Плейлисты") { playlists() })
@@ -2846,6 +2898,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
     private fun openMenu() {
         val items = ArrayList<SheetItem>()
+        launcherItems(items)
         items.add(SheetItem("Тема интерфейса", { if (App.crimson) "Crimson" else "Kasseta Classic" }) {
             App.crimson = !App.crimson
             scroller.forceFinished(true)

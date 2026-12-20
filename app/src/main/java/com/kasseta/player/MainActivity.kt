@@ -90,6 +90,20 @@ class MainActivity : Activity(), KassetaView.Host {
         if (intent?.getBooleanExtra("player", false) == true) view.post { view.openPlayer() }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            view.returnHome()
+        } else if (intent.getBooleanExtra("player", false)) {
+            view.openPlayer()
+        }
+    }
+
+    private fun isDefaultHome(): Boolean =
+        getSystemService(android.app.role.RoleManager::class.java)
+            ?.isRoleHeld(android.app.role.RoleManager.ROLE_HOME) == true
+
     override fun onResume() {
         super.onResume()
         // once a day: is there a newer version on GitHub?
@@ -245,6 +259,6 @@ class MainActivity : Activity(), KassetaView.Host {
     }
 
     override fun finishApp() {
-        finish()
+        if (!isDefaultHome() && !intent.hasCategory(Intent.CATEGORY_HOME)) finish()
     }
 }
