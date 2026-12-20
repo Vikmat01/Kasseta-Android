@@ -44,16 +44,17 @@ object Updater {
      * Looks for an update at most once in ~20 hours (or always when [force]).
      * [result] gets the release on the main thread, or null when there is nothing new.
      */
-    fun check(ctx: Context, force: Boolean = false, result: (Release?) -> Unit) {
+    fun check(ctx: Context, force: Boolean = false, onFailure: (() -> Unit)? = null, result: (Release?) -> Unit) {
         val prefs = App.prefs
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong("updChecked", 0) < CHECK_EVERY_MS) return
         Thread({
             val rel = try { fetchLatest() } catch (_: Exception) { null }
-            if (rel != null || force) prefs.edit().putLong("updChecked", now).apply()
+            if (rel == null) { main.post { onFailure?.invoke() }; return@Thread }
+            prefs.edit().putLong("updChecked", now).apply()
             val cur = currentVersion(ctx)
             val skipped = prefs.getString("updSkip", "") ?: ""
-            val offer = rel?.takeIf { newer(it.version, cur) && (force || it.version != skipped) }
+            val offer = rel.takeIf { newer(it.version, cur) && (force || it.version != skipped) }
             main.post { result(offer) }
         }, "kasseta-update-check").start()
     }

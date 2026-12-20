@@ -110,6 +110,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
             invalidate()
             return true
         }
+        if (portraitCrimson && !homeVisible) { returnHome(); return true }
         return false
     }
 
@@ -348,6 +349,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     }
 
     private fun setTab(i: Int) {
+        homeVisible = false
         tab = i
         App.prefs.edit().putInt("tab", i).apply()
         scroller.forceFinished(true)
@@ -400,7 +402,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     // ================= drawing =================
 
     private val headerH get() = g.dp(56f)
-    private val miniH get() = g.dp(64f)
+    private val miniH get() = if (portraitCrimson) width*.225f else g.dp(64f)
     private fun hasMini() = engine.currentTrack() != null
 
     override fun onDraw(c: Canvas) {
@@ -655,7 +657,161 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
     private val tabNames = arrayOf("Исполнители", "Альбомы", "Треки")
 
+    private var homeVisible = true
+    private val portraitCrimson get() = App.crimson && height - insetTop - insetBottom > width * 1.33f
+
+    private fun gridMark(c: Canvas, x: Float, y: Float, r: Float) {
+        for (i in intArrayOf(-1, 1)) for (j in intArrayOf(-1, 1))
+            g.rrectStroke(c, x+i*r*.58f-r*.4f, y+j*r*.58f-r*.4f, r*.8f, r*.8f, r*.1f, max(1f,r*.15f), C.TEXT)
+    }
+
+    private fun crimsonHome(c: Canvas) {
+        val albums = lib.albumsSorted
+        val n = albums.size
+        val w = width.toFloat()
+        val mid = w/2
+        val top = insetTop
+        val bottom = height - insetBottom - miniH
+        val h = bottom - top
+        val u = min(w, h / 1.48f)
+        g.vgrad(c, 0f, 0f, w, bottom, 0f, C.BG, C.hex(0x28282A))
+        val hy = top + u*.066f
+        for (i in -1..1) g.line(c, w*.043f, hy+i*u*.017f, w*.092f, hy+i*u*.017f, u*.004f, C.TEXT)
+        hit(0f, top, w*.19f, top+u*.14f, "nav") { navigation() }
+        g.drawTextCenter(c, "K", mid, hy-u*.04f, g.text(g.fonts.bold, 21f, C.ACCENT))
+        hit(mid-u*.08f, top, mid+u*.08f, top+u*.14f, "settings") { openMenu() }
+        gridMark(c, w*.93f, hy, u*.026f)
+        hit(w*.81f, top, w, top+u*.14f, "albums") { libraryTab(1) }
+
+        val current = currentAlbumIdx()
+        val st = cfState.getOrPut("home") {
+            val first = albums.indexOf(current).coerceAtLeast(0).toFloat()
+            floatArrayOf(first, first)
+        }
+        val pos = st[0]
+        val center = kotlin.math.round(pos).toInt()
+        fun wrap(i: Int) = ((i % n) + n) % n
+        val index = wrap(center)
+        val al = lib.albums[albums[index]]
+        g.drawTextCenter(c, al.name, mid, top+h*.15f, g.text(g.fonts.bold, 20f, C.TEXT), w*.88f)
+        g.drawTextCenter(c, al.artist, mid, top+h*.203f, g.text(g.fonts.reg, 14f, C.TEXT2), w*.86f)
+        val spacing = w*.7f
+        val cy = top+h*.55f
+        val size = min(w*.62f,h*.41f)
+        for (k in -2..2) {
+            if (n == 1 && k != 0) continue
+            val d = center+k-pos
+            val cw = size*(1f-.08f*min(1f,abs(d)))
+            val x = mid + d*spacing - cw/2
+            if (x >= w || x+cw <= 0f) continue
+            val y = cy-cw*Cases.JEWEL_RATIO/2
+            val ai = albums[wrap(center+k)]
+            cases.jewel(c,x,y,cw,com.kasseta.player.Covers.get(lib,ai,size.toInt()),lib.albums[ai].name)
+            g.rrect(c,x,y,cw,cw*Cases.JEWEL_RATIO,0f,C.argb((125*min(1f,abs(d))).toInt(),0))
+            if (ai == current && k == 0) {
+                val tag = g.text(g.fonts.semi, 10f, C.TEXT)
+                val label = "Сейчас играет"
+                val tw = tag.measureText(label)+u*.035f
+                val th = g.lineH(tag)+u*.012f
+                g.rrect(c,x+cw-tw,y-th,tw,th,0f,C.hex(0xBD092A))
+                g.drawText(c,label,x+cw-tw+u*.017f,y-th+u*.006f,tag)
+            }
+        }
+        dragHit(0f,top+h*.27f,w,top+h*.77f,"cf:home") { x,_,phase ->
+            when (phase) {
+                0 -> { cfDragKey="home"; cfDragX0=x; cfDragPos0=st[0] }
+                1 -> if (n>1) st[0]=cfDragPos0-(x-cfDragX0)/spacing
+                else -> {
+                    cfDragKey=null
+                    val dx=x-cfDragX0
+                    val base=kotlin.math.round(cfDragPos0)
+                    st[1]=when {
+                        n==1 || phase!=2 -> base
+                        abs(dx)<slop && abs(x-mid)>size/2 -> base + (if (x>mid) 1f else -1f)
+                        abs(dx)>w*.10f -> base + (if(dx<0) 1f else -1f)
+                        else -> kotlin.math.round(st[0])
+                    }
+                    if (phase==2 && abs(dx)<slop && (n==1 || abs(x-mid)<=size/2))
+                        push(Scr(Kind.ALBUM, al.key))
+                }
+            }
+            invalidate()
+        }
+        val sy = top+h*.865f
+        g.circle(c,mid,top+h*.793f,u*.014f,C.argb(50,0xE50939))
+        g.circle(c,mid,top+h*.793f,u*.006f,C.ACCENT)
+        g.line(c,w*.1f,sy,w*.9f,sy,u*.009f,C.hex(0x111112))
+        g.rrect(c,w*(.1f+.7f*index/max(1,n-1)),sy-u*.006f,w*.1f,u*.012f,u*.006f,C.hex(0x777779))
+        g.drawTextCenter(c,"${index+1} / $n",mid,sy+u*.026f,g.text(g.fonts.reg,14f,C.TEXT2))
+        dragHit(w*.06f,sy-u*.055f,w*.94f,sy+u*.06f,"cf:slider") { x,_,_ ->
+            val i=kotlin.math.round(((x/w-.15f)/.7f).coerceIn(0f,1f)*(n-1))
+            st[0]=i; st[1]=i; invalidate()
+        }
+        if (hasMini()) drawMini(c) else {
+            g.drawTextCenter(c,"Слушать альбом",mid,bottom+miniH*.36f,g.text(g.fonts.semi,15f,C.TEXT))
+            hit(0f,bottom,w,bottom+miniH,"startAlbum") { playList(albumTracks(al),0); openPlayer() }
+        }
+    }
+
+    private fun crimsonPlayer(c: Canvas, tr: Track) {
+        val w = width.toFloat()
+        val top = insetTop
+        val h = height - insetBottom - top
+        val mid = w/2
+        val side = min(.74f*w,.425f*h)
+        val x = mid-side/2
+        val y = top+h*.115f
+        val hy = top+h*.039f
+        g.iconDown(c,w*.07f,hy,w*.055f,C.TEXT)
+        g.iconQueue(c,w*.93f,hy,w*.055f,C.TEXT)
+        hit(0f,top,w*.18f,top+h*.09f,"back") { back() }
+        hit(w*.82f,top,w,top+h*.09f,"queue") { push(Scr(Kind.QUEUE)) }
+        val ai = App.albumOf(tr)
+        cover(c,ai,x,y,side,0f)
+        hit(x,y,x+side,y+side,"art",long={ openMenu() }) {
+            val lyr = com.kasseta.player.Lyrics
+            if (lyr.get(tr)!=null) { showLyrics=true; lyrScroll=-1f }
+            else if (!lyr.loaded(tr)) lyr.load(tr) {
+                if (engine.currentTrack()?.id==tr.id && topScr.kind==Kind.PLAYER) {
+                    if (lyr.get(tr)!=null) showLyrics=true else trackMenu(tr)
+                    invalidate()
+                }
+            } else trackMenu(tr)
+        }
+        val my=top+h*.598f
+        val fav=Playlists.isFavorite(tr.id)
+        val heart=g.text(g.fonts.reg,22f,if(fav) C.ACCENT else C.TEXT)
+        g.drawTextCenter(c,if(fav) "♥" else "♡",x,my-g.lineH(heart)/2,heart)
+        hit(0f,my-w*.065f,w*.22f,my+w*.065f,"favorite") { Playlists.toggle(Playlists.favorites,tr.id); invalidate() }
+        g.iconMenu(c,w-x,my,w*.052f,C.TEXT)
+        hit(w*.78f,my-w*.065f,w,my+w*.065f,"details") { trackMenu(tr) }
+        val info = g.text(g.fonts.reg,11.5f,C.TEXT2)
+        g.drawTextCenter(c,tr.qualityLine,mid,my-g.lineH(info)/2,info,w*.55f)
+        g.drawTextCenter(c,tr.title,mid,top+h*.664f,g.text(g.fonts.bold,19f,C.TEXT),w*.91f)
+        g.drawTextCenter(c,tr.artist,mid,top+h*.714f,g.text(g.fonts.reg,14f,C.TEXT2),w*.88f)
+        if (ai in lib.albums.indices) hit(0f,top+h*.65f,w,top+h*.76f,"album") { push(Scr(Kind.ALBUM,lib.albums[ai].key)) }
+        val by=top+h*.803f
+        val p=progress()
+        val end=x+side*p
+        g.line(c,x,by,x+side,by,w*.005f,C.hex(0x484446))
+        g.line(c,x,by,end,by,w*.005f,C.ACCENT)
+        g.circle(c,end,by,w*(if (seekDrag>=0) .02f else .012f),C.ACCENT)
+        g.drawText(c,fmtTime((tr.durMs*p).toLong()),x,by+w*.02f,info)
+        g.drawTextRight(c,fmtTime(tr.durMs),w-x,by+w*.02f,info)
+        dragHit(x-w*.04f,by-w*.052f,w-x+w*.04f,by+w*.052f,"seek") { xx,_,phase ->
+            val f=((xx-x)/side).coerceIn(0f,1f)
+            if(phase==2) engine.seekTo((tr.durMs*f).toLong())
+            seekDrag=if(phase<2) f else -1f
+            invalidate()
+        }
+        playerControls(c,mid,w*.87f,top+h*.92f)
+    }
+
     private fun drawLibrary(c: Canvas) {
+        if (portraitCrimson && homeVisible && App.hasStoragePermission() && lib.albums.isNotEmpty()) {
+            crimsonHome(c)
+            return
+        }
         val vTop = contentTop(); val vBot = contentBottom()
         val l = lib
         when {
@@ -1921,6 +2077,22 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
     private fun drawMini(c: Canvas) {
         val tr = engine.currentTrack() ?: return
         val y = height - insetBottom - miniH
+        if (portraitCrimson) {
+            val w = width.toFloat()
+            val cy = y + miniH/2
+            g.rrect(c,0f,y,w,miniH,0f,C.BG)
+            cover(c,App.albumOf(tr),w*.035f,cy-w*.056f,w*.112f,w*.056f)
+            g.drawText(c,tr.title,w*.18f,cy-w*.051f,g.text(g.fonts.semi,13f,C.TEXT),w*.36f)
+            g.drawText(c,tr.artist,w*.18f,cy+w*.005f,g.text(g.fonts.reg,11f,C.TEXT2),w*.36f)
+            hit(0f,y,w*.56f,y+miniH,"mini") { openPlayer() }
+            g.iconSkip(c,w*.63f,cy,w*.063f,false,C.TEXT)
+            g.iconPlay(c,w*.77f,cy,w*.07f,engine.isPlaying,C.TEXT)
+            g.iconSkip(c,w*.91f,cy,w*.063f,true,C.TEXT)
+            hit(w*.56f,y,w*.7f,y+miniH,"miniPrev") { engine.prev() }
+            hit(w*.7f,y,w*.84f,y+miniH,"miniPlay") { engine.toggle() }
+            hit(w*.84f,y,w,y+miniH,"miniNext") { engine.next() }
+            return
+        }
         g.fill.color = if (App.crimson) C.SURF else C.hex(0x0C0C0E)
         c.drawRect(0f, y, width.toFloat(), height.toFloat(), g.fill)
         g.fill.color = C.LINE
@@ -1976,6 +2148,10 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
     private fun drawPlayer(c: Canvas) {
         val tr = engine.currentTrack()
+        if (tr != null && portraitCrimson && !showLyrics && App.vizMode == Viz.OFF) {
+            crimsonPlayer(c,tr)
+            return
+        }
         val w = width.toFloat()
         val y0 = insetTop
         val landscape = width > height * 1.15f
@@ -2185,6 +2361,10 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
         // controls
         val ccy = iy + g.dp(30f)
+        playerControls(c,icx,iw,ccy)
+    }
+
+    private fun playerControls(c: Canvas, icx: Float, iw: Float, ccy: Float) {
         val span = min(iw - g.dp(24f), g.dp(320f))
         val cx0 = icx - span / 2
         val step = span / 4
@@ -2199,7 +2379,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         // play
         val playing = engine.isPlaying || (scanDir != 0 && scanWasPlaying)
         if (!App.crimson) g.circle(c, xs[2], ccy, g.dp(34f), if (pressedKey == "play") C.ACCENT2 else C.ACCENT)
-        g.iconPlay(c, xs[2] + if (playing) 0f else g.dp(2f), ccy, g.dp(28f), playing, C.TEXT)
+        g.iconPlay(c, xs[2] + if (playing) 0f else g.dp(2f), ccy, if(portraitCrimson) width*.092f else g.dp(28f), playing, C.TEXT)
         hit(xs[2] - g.dp(38f), ccy - g.dp(38f), xs[2] + g.dp(38f), ccy + g.dp(38f), "play") { engine.toggle() }
         controlButton(c, xs[3], ccy, "next", g.dp(24f), hold = 1) { engine.next() }
         g.iconSkip(c, xs[3], ccy, g.dp(26f), true, C.TEXT)
@@ -2644,7 +2824,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val interactive = !sheetClosing
         if (interactive) hit(0f, 0f, width.toFloat(), height.toFloat(), "sheetbg") { closeSheet() }
         val rh = g.dp(52f)
-        val drawer = App.crimson && (s.title == "KASSETA" || s.title == "Меню")
+        val drawer = App.crimson && (s.title == "Kasseta" || s.title == "Меню")
         val w = min((width - insetLeft - insetRight) * (if (drawer) 0.94f else 1f), g.dp(if (drawer) 380f else 520f))
         val x = if (drawer) insetLeft - w * (1f - ease(a)) else (width - w) / 2
         val tp = g.text(g.fonts.bold, 18f, C.TEXT)
@@ -2657,9 +2837,15 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         val y = if (drawer) insetTop else height - h * ease(a)
         g.rrect(c, x, y, w, h + g.dp(24f), g.dp(20f), C.hex(0x141417))
         g.rrectStroke(c, x, y, w, h + g.dp(24f), g.dp(20f), 1.2f, C.hex(0x2C2C32))
-        if (App.crimson) g.vgrad(c, x, y, w, h, 0f, C.hex(0x430819), C.BG)
+        if (App.crimson) {
+            g.rrect(c,x,y,w,h,0f,C.BG)
+            g.vgrad(c,x,y,w,h*.3f,0f,C.hex(0x79001B),C.BG)
+        }
         if (interactive) hit(x, y, x + w, height.toFloat(), "sheet") { }
-        g.rrect(c, x + w / 2 - g.dp(18f), y + g.dp(8f), g.dp(36f), g.dp(4f), g.dp(2f), C.hex(0x3A3A40))
+        if(drawer) {
+            g.iconClose(c,x+w-g.dp(28f),y+g.dp(30f),g.dp(18f),C.TEXT)
+            if(interactive) hit(x+w-g.dp(56f),y,x+w,y+g.dp(51f),"dismiss") { closeSheet() }
+        } else g.rrect(c, x + w / 2 - g.dp(18f), y + g.dp(8f), g.dp(36f), g.dp(4f), g.dp(2f), C.hex(0x3A3A40))
         c.save()
         c.clipRect(x, y, x + w, height.toFloat())
         var yy = y + g.dp(20f) - s.scroll
@@ -2678,7 +2864,18 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
             val vw = if (v != null) vp.measureText(v) else 0f
             lp.color = C.TEXT
             val mosaic = it.mosaic
-            val art = if (mosaic == null) 0f else g.dp(44f)
+            val marked = drawer && s.title=="Kasseta"
+            val art = if(marked) g.dp(34f) else if (mosaic == null) 0f else g.dp(44f)
+            if(marked) {
+                val cx=x+g.dp(31f); val cy=yy+rh/2; val sz=g.dp(18f)
+                when(it.label) {
+                    "Поиск" -> g.iconSearch(c,cx,cy,sz,C.ACCENT)
+                    "Сейчас играет" -> g.iconPlay(c,cx,cy,sz,false,C.ACCENT)
+                    "Альбомы","Приложения" -> gridMark(c,cx,cy,sz/2)
+                    "Избранное" -> g.drawTextCenter(c,"♡",cx,cy-sz*.7f,g.text(g.fonts.reg,18f,C.ACCENT))
+                    else -> g.iconQueue(c,cx,cy,sz,C.ACCENT)
+                }
+            }
             if (mosaic != null) {
                 val size = g.dp(18f)
                 for (j in 0..3) {
@@ -2726,6 +2923,7 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         sheetClosing = false
         sheetAnim = 0f
         libraryTab(tab)
+        homeVisible = true
         updateSearchField()
     }
 
@@ -2771,8 +2969,8 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
 
     private fun navigation() {
         val items = ArrayList<SheetItem>()
-        launcherItems(items)
-        items.add(SheetItem("Сейчас играет") { openPlayer() })
+        items.add(SheetItem("Сейчас играет") { if (hasMini()) openPlayer() else toast("Выберите трек") })
+        items.add(SheetItem("Поиск") { openSearch() })
         tabNames.forEachIndexed { i, name -> items.add(SheetItem(name) { libraryTab(i) }) }
         items.add(SheetItem("Плейлисты") { playlists() })
         items.add(SheetItem("Избранное") { savedList(Playlists.favorites) })
@@ -2783,10 +2981,13 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
                 SheetItem(path.substringAfterLast('/')) { collection(path, folders.getValue(path)) }
             }, true))
         })
+        items.add(SheetItem("Очередь") { push(Scr(Kind.QUEUE)) })
         items.add(SheetItem("Альбом дня") { openAod() })
+        items.add(SheetItem("Приложения") { applications() })
+        items.add(SheetItem("Обновления") { updates() })
         items.add(sleepItem())
         items.add(SheetItem("Настройки") { openMenu() })
-        openSheet(Sheet("KASSETA", "Библиотека", items, true))
+        openSheet(Sheet("Kasseta", "", items, true))
     }
 
     private fun collection(name: String, tracks: List<Track>, editable: Boolean = false) {
@@ -2882,8 +3083,8 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         g.line(c, x+r, mid, x+r, mid+r, 2f, C.TEXT)
         g.line(c, x-r, mid+r, x+r, mid+r, 2f, C.TEXT)
         g.iconBack(c, w*5/6, mid, r*2, C.TEXT)
-        hit(0f,y,w/3,y+h,"library") { navigation() }
-        hit(w/3,y,w*2/3,y+h,"home") { libraryTab(1) }
+        hit(0f,y,w/3,y+h,"library") { if (homeVisible && topScr.kind==Kind.LIBRARY) playlists() else navigation() }
+        hit(w/3,y,w*2/3,y+h,"home") { returnHome() }
         hit(w*2/3,y,w,y+h,"goBack") { if (!back()) navigation() }
     }
 
@@ -2896,14 +3097,42 @@ class KassetaView(ctx: Context, private val host: Host) : View(ctx), Engine.List
         }, true))
     }
 
+    private var checking = false
+    private var updateStatus = "Готово к проверке"
+    private fun updates() {
+        val updater = com.kasseta.player.Updater
+        val installed = updater.currentVersion(context)
+        val check = SheetItem("Проверить обновления") {
+            if (!checking) {
+                checking = true
+                updateStatus = "Проверяю GitHub…"
+                val owner = sheet
+                updater.check(context, force=true, onFailure={
+                    checking = false
+                    updateStatus = "Ошибка проверки"
+                    invalidate()
+                }) { release ->
+                    checking = false
+                    updateStatus = if (release == null) "Версия актуальна" else "Доступна версия " + release.version
+                    if (release != null && sheet === owner && !sheetClosing && isAttachedToWindow) offerUpdate(release)
+                    invalidate()
+                }
+            }
+        }
+        openSheet(Sheet("Обновления","Kasseta " + installed,listOf(check,
+            SheetItem("Статус", { updateStatus }) {},
+            SheetItem("Закрыть") { closeSheet() }),false))
+    }
+
     private fun openMenu() {
         val items = ArrayList<SheetItem>()
+        items.add(SheetItem("Обновления", { com.kasseta.player.Updater.currentVersion(context) }) { updates() })
         launcherItems(items)
         items.add(SheetItem("Тема интерфейса", { if (App.crimson) "Crimson" else "Kasseta Classic" }) {
             App.crimson = !App.crimson
             scroller.forceFinished(true)
             closeSheet()
-            if (topScr.kind == Kind.LIBRARY && App.crimson) setTab(1)
+            if (App.crimson) homeVisible = true
             invalidate()
         })
         if (App.crimson) items.add(SheetItem("Динамический фон", { onOff(App.prefs.getBoolean("dynamicCover", true)) }) {
